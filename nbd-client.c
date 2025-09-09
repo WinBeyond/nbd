@@ -1083,9 +1083,10 @@ int main(int argc, char *argv[]) {
 		case 'N':
 			cur_client->name = optarg;
 			break;
-		case 'p':
-			cont=1;
-			break;
+               case 'p':
+                       cur_client->persist = true;
+                       cont=1;
+                       break;
 		case 'P':
 			cur_client->preinit = true;
 			break;
@@ -1278,8 +1279,9 @@ int main(int argc, char *argv[]) {
 	sigaction(SIGCHLD, &sa, NULL);
 #endif
 	/* For child to check its parent */
-	main_pid = getpid();
-	do {
+       main_pid = getpid();
+       cont = cur_client->persist;
+       do {
 #ifndef NOFORK
 
 		sigfillset(&block);
@@ -1321,51 +1323,63 @@ int main(int argc, char *argv[]) {
 		}
 #endif
 
-		if (ioctl(nbd, NBD_DO_IT) < 0) {
-			int error = errno;
-			fprintf(stderr, "nbd,%d: Kernel call returned: %s\n", main_pid, strerror(errno));
-			if(error==EBADR) {
-				/* The user probably did 'nbd-client -d' on us.
-				 * quit */
-				cont=0;
-			} else {
-				if(cont) {
-					uint64_t old_size = cur_client->size64;
-					uint16_t new_flags;
+               int ioctl_ret = ioctl(nbd, NBD_DO_IT);
+               if (ioctl_ret < 0) {
+                       int error = errno;
+                       fprintf(stderr, "nbd,%d: Kernel call returned: %s\n", main_pid, strerror(errno));
+                       if(error==EBADR) {
+                               /* The user probably did 'nbd-client -d' on us.
+                                * quit */
+                               cont=0;
+                       } else {
+                               if(cur_client->persist) {
+                                       goto reconnect;
+                               }
+                       }
+               } else if(cur_client->persist) {
+                       fprintf(stderr, "nbd,%d: Kernel call returned %d; treating as disconnect for persistence\n", main_pid, ioctl_ret);
+                       goto reconnect;
+               } else {
+                       /* We're on 2.4. It's not clearly defined what exactly
+                        * happened at this point. Probably best to quit, now
+                        */
+                       fprintf(stderr, "Kernel call returned.\n");
+                       cont=0;
+               }
+               continue;
 
-					close(sock); close(nbd);
-					for (;;) {
-						fprintf(stderr, " Reconnecting\n");
-						if (cur_client->b_unix)
-							sock = openunix();
-						else
-							sock = opennet();
-						if (sock >= 0)
-							break;
-						sleep (1);
-					}
-					nbd = open(cur_client->dev, O_RDWR);
-					if (nbd < 0)
-						err("Cannot open NBD: %m");
-					negotiate(&sock, &new_flags, needed_flags, cflags, opts);
-					if (old_size != cur_client->size64) {
-						err("Size of the device changed. Bye");
-					}
-					setsizes(nbd, cur_client->size64, cur_client->bs,
-								new_flags);
+reconnect:
+               if(cur_client->persist) {
+                       uint64_t old_size = cur_client->size64;
+                       uint16_t new_flags;
 
-					set_timeout(nbd, cur_client->timeout);
-					finish_sock(sock,nbd,cur_client->swap);
-				}
-			}
-		} else {
-			/* We're on 2.4. It's not clearly defined what exactly
-			 * happened at this point. Probably best to quit, now
-			 */
-			fprintf(stderr, "Kernel call returned.\n");
-			cont=0;
-		}
-	} while(cont);
+                       close(sock); close(nbd);
+                       for (;;) {
+                               fprintf(stderr, " Reconnecting\n");
+                               if (cur_client->b_unix)
+                                       sock = openunix();
+                               else
+                                       sock = opennet();
+                               if (sock >= 0)
+                                       break;
+                               sleep (1);
+                       }
+                       nbd = open(cur_client->dev, O_RDWR);
+                       if (nbd < 0)
+                               err("Cannot open NBD: %m");
+                       negotiate(&sock, &new_flags, needed_flags, cflags, opts);
+                       if (old_size != cur_client->size64) {
+                               err("Size of the device changed. Bye");
+                       }
+                       setsizes(nbd, cur_client->size64, cur_client->bs,
+                                               new_flags);
+
+                       set_timeout(nbd, cur_client->timeout);
+                       finish_sock(sock,nbd,cur_client->swap);
+               } else {
+                       cont=0;
+               }
+        } while(cont);
 	printf("sock, ");
 	ioctl(nbd, NBD_CLEAR_SOCK);
 	printf("done\n");
