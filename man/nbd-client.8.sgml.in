@@ -286,12 +286,16 @@ manpage.1: manpage.sgml
       <varlistentry>
 	<term><option>-persist</option></term>
 	<term><option>-p</option></term>
-	<listitem>
-	  <para>When this option is specified, &dhpackage; will
-	    immediately try to reconnect an nbd device if the
-	    connection ever drops unexpectedly due to a lost
-	    server or something similar.</para>
-	</listitem>
+        <listitem>
+          <para>When this option is specified, &dhpackage; will
+            immediately try to reconnect an nbd device if the
+            connection ever drops unexpectedly due to a lost
+            server or something similar.</para>
+          <para>As of this release, a non-negative return from the
+            kernel <literal>NBD_DO_IT</literal> call is also
+            considered an unexpected disconnect and will likewise
+            trigger an automatic reconnection.</para>
+        </listitem>
       </varlistentry>
       <varlistentry>
         <term><option>-preinit</option></term>

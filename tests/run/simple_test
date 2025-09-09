@@ -267,12 +267,41 @@ EOF
 			../../nbd-server -C ${conffile} -p ${pidfile} &
 			PID=$!
 			sleep $DELAY
-			../../nbd-client -l localhost
-			./nbd-tester-client -N export1 localhost
-			retval=$?
-		fi
-		;;
-	*/rowrite)
+        ../../nbd-client -l localhost
+        ./nbd-tester-client -N export1 localhost
+        retval=$?
+        fi
+        ;;
+        */persist)
+                # Test nbd-client persistence
+                if [ `uname -s` != "Linux" ] || [ ! -e /dev/nbd0 ]; then
+                        retval=77
+                else
+                        cat >${conffile} <<EOF
+[generic]
+        listenaddr = 127.0.0.1
+        allowlist = true
+[export1]
+        exportname = $tmpnam
+EOF
+                        ../../nbd-server -C ${conffile} -p ${pidfile} &
+                        PID=$!
+                        sleep $DELAY
+                        ../../nbd-client -persist -N export1 localhost /dev/nbd0 &
+                        CLIENT=$!
+                        sleep $DELAY
+                        kill `cat ${pidfile}`
+                        ../../nbd-server -C ${conffile} -p ${pidfile} &
+                        PID=$!
+                        sleep $DELAY
+                        dd if=/dev/nbd0 of=/dev/null bs=1024 count=1 >/dev/null 2>&1
+                        retval=$?
+                        ../../nbd-client -d /dev/nbd0 >/dev/null 2>&1 || true
+                        kill $CLIENT >/dev/null 2>&1 || true
+                        kill `cat ${pidfile}` >/dev/null 2>&1 || true
+                fi
+                ;;
+*/rowrite)
 		cat >${conffile} <<EOF
 [generic]
 	listenaddr = 127.0.0.1
